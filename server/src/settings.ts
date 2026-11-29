@@ -5,6 +5,9 @@ import { DEFAULT_MEDIA_DIR } from './config.js';
 import type { DB } from './db.js';
 import { HttpError } from './errors.js';
 
+/** A language code as YouTube writes it: "en", "pt-BR", "es-419", "zh-Hans". Safe in file names and yt-dlp filters. */
+export const LANGUAGE_CODE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8}){0,3}$/;
+
 export const BROWSERS = ['chrome', 'firefox', 'edge', 'brave', 'opera', 'vivaldi', 'chromium'] as const;
 
 export const settingsSchema = z.object({
@@ -23,6 +26,8 @@ export const settingsSchema = z.object({
   cookiesFromBrowser: z.union([z.literal(''), z.enum(BROWSERS)]),
   /** 'local' listens on 127.0.0.1 only; 'home' also accepts password-protected devices on the network. */
   network: z.enum(['local', 'home']),
+  /** Dubbed audio track to download when YouTube has one ("pt", "en-US"); '' keeps the original audio. */
+  audioLanguage: z.union([z.literal(''), z.string().regex(LANGUAGE_CODE)]),
 });
 
 export type Settings = z.infer<typeof settingsSchema>;
@@ -34,6 +39,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoDownload: true,
   cookiesFromBrowser: '',
   network: 'local',
+  audioLanguage: '',
 };
 
 function parseStored(value: string): unknown {

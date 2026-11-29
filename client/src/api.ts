@@ -12,10 +12,12 @@ import type {
   Preview,
   Settings,
   StorageSummary,
+  SubtitleInfo,
   SystemInfo,
   TitleDetail,
   TitleSummary,
   TitleType,
+  WatchedScope,
 } from './types';
 
 /** Fired when the server says this device's session is gone, so the app can show the login page. */
@@ -87,6 +89,10 @@ export const api = {
   saveProgress: (id: number, seconds: number, duration: number | null) =>
     send<void>('PUT', `/episodes/${id}/progress`, { seconds, duration }),
   continueWatching: () => request<ContinueItem[]>('/continue'),
+  setWatched: (scope: WatchedScope, watched: boolean) => send<void>('POST', '/watched', { ...scope, watched }),
+  subtitles: (id: number) => request<SubtitleInfo>(`/episodes/${id}/subtitles`),
+  checkSubtitles: (id: number) => send<SubtitleInfo>('POST', `/episodes/${id}/subtitles/check`),
+  subtitleUrl: (id: number, lang: string) => `/api/episodes/${id}/subtitles/${encodeURIComponent(lang)}`,
 
   downloads: () => request<{ items: DownloadItem[]; live: DownloadUpdate[] }>('/downloads'),
   download: (scope: { episodeIds?: number[]; titleId?: number; seasonId?: number }) =>

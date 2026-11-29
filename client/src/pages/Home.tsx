@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { byName, collectionGroups, genresOf, GRID, pickHeroes, useViewMode, type ViewMode } from '../browse';
+import { byName, collectionGroups, genresOf, GRID, isWatched, pickHeroes, useHideWatched, useViewMode, type ViewMode } from '../browse';
 import { SuggestionPrompt, useSuggestions } from '../components/CollectionPanels';
 import { BrowseToolbar, ViewToggle, type FilterOptions } from '../components/BrowseToolbar';
 import { HeroCarousel } from '../components/Hero';
@@ -16,7 +16,11 @@ export function Home({ filter }: { filter?: 'movie' | 'series' }) {
   const { titles: all, continueItems, loading, error } = useCatalog();
   const [params, setParams] = useSearchParams();
   const [view, setView] = useViewMode();
-  const titles = useMemo(() => (filter ? all.filter((t) => t.type === filter) : all), [all, filter]);
+  const [hideWatched, setHideWatched] = useHideWatched();
+  const ofPage = useMemo(() => (filter ? all.filter((t) => t.type === filter) : all), [all, filter]);
+  // "Hide watched" is a Series/Movies page switch; the home page always shows everything.
+  const hiding = Boolean(filter) && hideWatched;
+  const titles = useMemo(() => (hiding ? ofPage.filter((t) => !isWatched(t)) : ofPage), [ofPage, hiding]);
 
   // Drawn again only when the set of titles changes, so a finished download doesn't reshuffle the hero.
   const idKey = titles.map((t) => t.id).sort((a, b) => a - b).join(',');
@@ -25,7 +29,17 @@ export function Home({ filter }: { filter?: 'movie' | 'series' }) {
 
   if (loading) return <div className="pt-40 text-center text-white/50">Loading…</div>;
   if (error) return <div className="pt-40 text-center text-red-300">Could not reach the server: {error}</div>;
-  if (!titles.length) return <EmptyState filter={filter} />;
+  if (!ofPage.length) return <EmptyState filter={filter} />;
+  if (!titles.length) {
+    return (
+      <div className="flex flex-col items-center gap-4 px-6 pt-40 text-center text-white/60">
+        <p>You've watched everything here.</p>
+        <button onClick={() => setHideWatched(false)} className="rounded bg-white px-5 py-2 font-semibold text-black hover:bg-white/80">
+          Show watched titles
+        </button>
+      </div>
+    );
+  }
 
   const genre = params.get('genre') ?? '';
   const channel = params.get('channel') ?? '';
@@ -42,6 +56,8 @@ export function Home({ filter }: { filter?: 'movie' | 'series' }) {
           Object.entries(change).forEach(([key, value]) => (value ? next.set(key, value) : next.delete(key)));
           setParams(next, { replace: true });
         },
+        hideWatched,
+        onHideWatched: setHideWatched,
       }
     : undefined;
 

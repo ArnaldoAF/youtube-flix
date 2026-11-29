@@ -83,6 +83,7 @@ export function Watch() {
     <NetflixPlayer
       // A new episode, or switching from local file to YouTube, mounts a fresh player.
       key={`${episode.id}-${episode.hasLocalFile}`}
+      episodeId={episode.id}
       source={
         episode.hasLocalFile
           ? { kind: 'local', src: api.streamUrl(episode.id) }

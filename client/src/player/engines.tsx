@@ -41,6 +41,8 @@ interface EngineProps {
   start: number;
   initialVolume: number;
   initialMuted: boolean;
+  /** Saved playback speed. */
+  initialRate?: number;
   onState: (state: PlayerState) => void;
   onEnded: () => void;
 }
@@ -48,7 +50,7 @@ interface EngineProps {
 // --- Local MP4 ---
 
 export const VideoEngine = forwardRef<PlayerHandle, EngineProps & { src: string; onError: () => void }>(
-  function VideoEngine({ src, start, initialVolume, initialMuted, onState, onEnded, onError }, ref) {
+  function VideoEngine({ src, start, initialVolume, initialMuted, initialRate = 1, onState, onEnded, onError }, ref) {
     const video = useRef<HTMLVideoElement>(null);
     const waiting = useRef(true);
 
@@ -79,6 +81,9 @@ export const VideoEngine = forwardRef<PlayerHandle, EngineProps & { src: string;
       if (!video.current) return;
       video.current.volume = initialVolume;
       video.current.muted = initialMuted;
+      // Loading a source resets playbackRate to defaultPlaybackRate, so both are set.
+      video.current.defaultPlaybackRate = initialRate;
+      video.current.playbackRate = initialRate;
       // Initial preferences only; later changes go through the handle.
     }, []);
 
@@ -149,7 +154,23 @@ interface YTPlayer {
   getCurrentTime(): number;
   getDuration(): number;
   getVideoLoadedFraction(): number;
+  /** Not in YouTube's public docs; used only to switch its own captions off. */
+  unloadModule?(name: string): void;
   destroy(): void;
+}
+
+/**
+ * YouTube shows its own captions when the video or the viewer's YouTube account turns them on, and
+ * cc_load_policy cannot stop that. Ours are drawn on top, so YouTube's are unloaded. Its caption module
+ * loads when playback starts, so this runs again on every play.
+ */
+function hideYouTubeCaptions(p: YTPlayer): void {
+  try {
+    p.unloadModule?.('captions');
+    p.unloadModule?.('cc');
+  } catch {
+    // An older or newer player without these modules: nothing to switch off.
+  }
 }
 interface YTNamespace {
   Player: new (
@@ -209,12 +230,12 @@ function loadYouTubeApi(): Promise<YTNamespace> {
 export const YouTubeEngine = forwardRef<
   PlayerHandle,
   EngineProps & { videoId: string; onError: (message: string) => void }
->(function YouTubeEngine({ videoId, start, initialVolume, initialMuted, onState, onEnded, onError }, ref) {
+>(function YouTubeEngine({ videoId, start, initialVolume, initialMuted, initialRate = 1, onState, onEnded, onError }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const player = useRef<YTPlayer | null>(null);
   const callbacks = useRef({ onState, onEnded, onError });
   callbacks.current = { onState, onEnded, onError };
-  const prefs = useRef({ initialVolume, initialMuted });
+  const prefs = useRef({ initialVolume, initialMuted, initialRate });
 
   useImperativeHandle(
     ref,
@@ -271,19 +292,23 @@ export const YouTubeEngine = forwardRef<
         host: 'https://www.youtube-nocookie.com',
         videoId,
         // controls: 0 hides YouTube's UI; ours is drawn on top.
-        playerVars: { autoplay: 1, start, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, rel: 0, playsinline: 1 },
+        // cc_load_policy 0: YouTube's own captions stay off; ours are drawn on top in the chosen style.
+        playerVars: { autoplay: 1, start, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, rel: 0, playsinline: 1, cc_load_policy: 0 },
         events: {
           onReady: ({ target }) => {
             if (cancelled) return target.destroy();
             target.setVolume(Math.round(prefs.current.initialVolume * 100));
             if (prefs.current.initialMuted) target.mute();
             else target.unMute();
+            if (prefs.current.initialRate !== 1) target.setPlaybackRate(prefs.current.initialRate);
             player.current = target;
+            hideYouTubeCaptions(target);
             timer = window.setInterval(poll, 250);
             poll();
           },
           onStateChange: ({ data }) => {
             ytState = data;
+            if (data === YT_PLAYING && player.current) hideYouTubeCaptions(player.current);
             poll();
             if (data === YT_ENDED) callbacks.current.onEnded();
           },

@@ -94,6 +94,69 @@ describe('DownloadQueue', () => {
     });
   });
 
+  describe('when YouTube offers no usable format with browser cookies', () => {
+    const FORMAT_ERROR = 'ERROR: [youtube] aaaaaaaaaaa: Requested format is not available. Use --list-formats for a list of available formats\n';
+    const usesCookies = (p: FakeProc) => p.args.includes('--cookies-from-browser');
+
+    it('tries once more without cookies, and that run can finish the download', () => {
+      const { db, mediaDir, episodeIds: [a], procs, queue } = setup(['aaaaaaaaaaa']);
+      saveSettings(db, { cookiesFromBrowser: 'chrome' });
+      queue.enqueue([a]);
+      expect(usesCookies(procs[0])).toBe(true);
+
+      procs[0].stderr.write(FORMAT_ERROR);
+      procs[0].emit('close', 1);
+      expect(procs).toHaveLength(2);
+      expect(usesCookies(procs[1])).toBe(false);
+      expect(status(db, a)).toBe('downloading');
+
+      writeFileSync(path.join(mediaDir, 'aaaaaaaaaaa.mp4'), 'video');
+      procs[1].emit('close', 0);
+      expect(status(db, a)).toBe('done');
+    });
+
+    it('records the error when the run without cookies fails too, without trying a third time', () => {
+      const { db, episodeIds: [a], procs, queue } = setup(['aaaaaaaaaaa']);
+      saveSettings(db, { cookiesFromBrowser: 'chrome' });
+      queue.enqueue([a]);
+      procs[0].stderr.write(FORMAT_ERROR);
+      procs[0].emit('close', 1);
+      procs[1].stderr.write(FORMAT_ERROR);
+      procs[1].emit('close', 1);
+      expect(procs).toHaveLength(2);
+      expect(repo.getEpisode(db, a).episode).toMatchObject({ downloadStatus: 'error' });
+      expect(repo.getEpisode(db, a).episode.downloadError).toMatch(/Requested format is not available/);
+    });
+
+    it('does not retry other errors, or when cookies are off', () => {
+      const other = setup(['aaaaaaaaaaa']);
+      saveSettings(other.db, { cookiesFromBrowser: 'chrome' });
+      other.queue.enqueue([other.episodeIds[0]]);
+      other.procs[0].stderr.write('ERROR: [youtube] aaaaaaaaaaa: Video unavailable\n');
+      other.procs[0].emit('close', 1);
+      expect(other.procs).toHaveLength(1);
+      expect(status(other.db, other.episodeIds[0])).toBe('error');
+
+      const plain = setup(['aaaaaaaaaaa']);
+      plain.queue.enqueue([plain.episodeIds[0]]);
+      plain.procs[0].stderr.write(FORMAT_ERROR);
+      plain.procs[0].emit('close', 1);
+      expect(plain.procs).toHaveLength(1);
+      expect(status(plain.db, plain.episodeIds[0])).toBe('error');
+    });
+
+    it('a pause during the retry still pauses', () => {
+      const { db, episodeIds: [a], procs, queue } = setup(['aaaaaaaaaaa']);
+      saveSettings(db, { cookiesFromBrowser: 'chrome' });
+      queue.enqueue([a]);
+      procs[0].stderr.write(FORMAT_ERROR);
+      procs[0].emit('close', 1);
+      queue.pause(a);
+      procs[1].emit('close', 1);
+      expect(status(db, a)).toBe('paused');
+    });
+  });
+
   it('pauses and resumes a running download', () => {
     const { db, episodeIds: [a], procs, queue } = setup(['aaaaaaaaaaa']);
     queue.enqueue([a]);

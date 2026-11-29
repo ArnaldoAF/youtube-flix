@@ -25,7 +25,9 @@ import type { DB } from './db.js';
 import type { DownloadQueue } from './downloads/queue.js';
 import * as store from './downloads/store.js';
 import { HttpError, NotFoundError } from './errors.js';
-import { getSettings, saveSettings, settingsSchema } from './settings.js';
+import { getSettings, LANGUAGE_CODE, saveSettings, settingsSchema } from './settings.js';
+import { Subtitles } from './subtitles.js';
+import { setWatched } from './catalog/watched.js';
 import { toolStatus, ytDlpPath } from './tools.js';
 import { runYtDlp, type Fetcher } from './youtube/ytdlp.js';
 
@@ -33,6 +35,8 @@ export interface AppDeps {
   db: DB;
   fetcher: Fetcher;
   queue: DownloadQueue;
+  /** Official subtitles. Tests inject one with a fake yt-dlp. */
+  subtitles?: Subtitles;
   /** Defaults to "the socket is loopback". Tests inject a fake to play a remote device. */
   isLocal?: IsLocal;
   /** Called after the response when Settings switches between 'local' and 'home'. */
@@ -77,11 +81,20 @@ const downloadSchema = z
   })
   .refine((v) => v.episodeIds || v.titleId || v.seasonId, 'Nothing to download');
 
+const watchedSchema = z
+  .object({
+    watched: z.boolean(),
+    episodeIds: z.array(z.number().int().positive()).min(1).max(5000).optional(),
+    titleId: z.number().int().positive().optional(),
+    seasonId: z.number().int().positive().optional(),
+  })
+  .refine((v) => [v.episodeIds, v.titleId, v.seasonId].filter((x) => x !== undefined).length === 1, 'Say exactly one of episodeIds, seasonId or titleId');
+
 const deleteFilesSchema = z.object({
   episodeIds: z.array(z.number().int().positive()).min(1).max(5000),
 });
 
-export function createApp({ db, fetcher, queue, isLocal = loopbackOnly, onNetworkChange, loginLimiter, devUiUrl }: AppDeps) {
+export function createApp({ db, fetcher, queue, subtitles = new Subtitles(db), isLocal = loopbackOnly, onNetworkChange, loginLimiter, devUiUrl }: AppDeps) {
   const app = express();
   app.use(markLocality(isLocal));
   app.use(hostGuard());
@@ -92,9 +105,9 @@ export function createApp({ db, fetcher, queue, isLocal = loopbackOnly, onNetwor
   const api = express.Router();
   api.use(openAuthRoutes(db, loginLimiter ?? new auth.LoginLimiter()));
   api.use(requireLogin(db));
-  api.use(householdRoutes(db, fetcher, queue));
+  api.use(householdRoutes(db, fetcher, queue, subtitles));
   api.use(pcOnly);
-  api.use(pcOnlyRoutes(db, queue, onNetworkChange));
+  api.use(pcOnlyRoutes(db, queue, subtitles, onNetworkChange));
 
   app.use('/api', api);
   app.use('/api', (_req, _res, next) => next(new NotFoundError('Endpoint')));
@@ -113,7 +126,7 @@ export function createApp({ db, fetcher, queue, isLocal = loopbackOnly, onNetwor
 }
 
 /** What other devices on the home network may use after signing in: watch, add, edit, queue downloads. */
-function householdRoutes(db: DB, fetcher: Fetcher, queue: DownloadQueue) {
+function householdRoutes(db: DB, fetcher: Fetcher, queue: DownloadQueue, subtitles: Subtitles) {
   const api = express.Router();
 
   // --- Catalog ---
@@ -184,7 +197,31 @@ function householdRoutes(db: DB, fetcher: Fetcher, queue: DownloadQueue) {
     res.status(204).end();
   });
 
+  api.post('/watched', (req, res) => {
+    const { watched, episodeIds, seasonId, titleId } = watchedSchema.parse(req.body);
+    setWatched(db, episodeIds ? { episodeIds } : seasonId ? { seasonId } : { titleId: titleId as number }, watched);
+    res.status(204).end();
+  });
+
   api.get('/continue', (_req, res) => res.json(repo.continueWatching(db)));
+
+  // --- Subtitles (official only) ---
+  api.get(
+    '/episodes/:id/subtitles',
+    wrap(async (req, res) => res.json(await subtitles.ensure(repo.getEpisode(db, idParam(req)).episode.youtubeId))),
+  );
+
+  api.post(
+    '/episodes/:id/subtitles/check',
+    wrap(async (req, res) => res.json(await subtitles.ensure(repo.getEpisode(db, idParam(req)).episode.youtubeId, true))),
+  );
+
+  api.get('/episodes/:id/subtitles/:lang', (req, res) => {
+    const lang = z.string().regex(LANGUAGE_CODE, 'Not a language code').parse(req.params.lang);
+    const file = subtitles.file(repo.getEpisode(db, idParam(req)).episode.youtubeId, lang);
+    if (!file) throw new NotFoundError('Subtitles');
+    res.type('text/vtt').sendFile(path.resolve(file));
+  });
 
   // --- Downloads ---
   api.get('/downloads', (_req, res) => res.json({ items: store.listDownloads(db), live: queue.snapshot() }));
@@ -237,14 +274,16 @@ function householdRoutes(db: DB, fetcher: Fetcher, queue: DownloadQueue) {
 }
 
 /** Destructive and administrative routes: settings, deletes, yt-dlp updates, password and network. */
-function pcOnlyRoutes(db: DB, queue: DownloadQueue, onNetworkChange?: (network: 'local' | 'home') => void) {
+function pcOnlyRoutes(db: DB, queue: DownloadQueue, subtitles: Subtitles, onNetworkChange?: (network: 'local' | 'home') => void) {
   const api = express.Router();
 
   api.delete('/titles/:id', (req, res) => {
     const id = idParam(req);
     const keepFiles = req.query.keepFiles === 'true';
+    const videos = repo.getTitle(db, id).seasons.flatMap((s) => s.episodes.map((e) => e.youtubeId));
     repo.episodeIdsOf(db, { titleId: id }).forEach((epId) => (keepFiles ? queue.cancel(epId) : queue.deleteFile(epId)));
     repo.deleteTitle(db, id);
+    subtitles.pruneUnused(videos);
     res.status(204).end();
   });
 
@@ -255,7 +294,7 @@ function pcOnlyRoutes(db: DB, queue: DownloadQueue, onNetworkChange?: (network: 
 
   api.use(catalogRoutes(db, queue));
   api.use(pcOnlyCollectionRoutes(db));
-  api.use(pcOnlyEpisodeRoutes(db, queue));
+  api.use(pcOnlyEpisodeRoutes(db, queue, subtitles));
 
   api.delete('/downloads/files', (req, res) => {
     deleteFilesSchema.parse(req.body).episodeIds.forEach((id) => queue.deleteFile(id));

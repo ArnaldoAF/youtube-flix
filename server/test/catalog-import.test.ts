@@ -289,6 +289,7 @@ describe('replace with a damaged or hand-edited file', () => {
       autoDownload: true,
       cookiesFromBrowser: 'edge',
       network: 'home',
+      audioLanguage: '',
     });
   });
 });

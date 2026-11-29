@@ -1,4 +1,4 @@
-import { GalleryHorizontal, LayoutGrid } from 'lucide-react';
+import { EyeOff, GalleryHorizontal, LayoutGrid } from 'lucide-react';
 import type { ViewMode } from '../browse';
 
 const select = 'max-w-[44vw] rounded border border-white/30 bg-black/70 px-2 py-1.5 text-sm backdrop-blur sm:max-w-[14rem]';
@@ -9,12 +9,24 @@ export interface FilterOptions {
   genres: string[];
   channels: string[];
   onChange: (next: { genre?: string; channel?: string }) => void;
+  hideWatched: boolean;
+  onHideWatched: (hide: boolean) => void;
 }
 
 /** Top-right genre and channel filters on the Series and Movies pages. */
 export function BrowseToolbar({ filters }: { filters: FilterOptions }) {
   return (
     <div className="absolute right-4 top-20 z-30 flex flex-wrap items-center justify-end gap-2 md:right-12">
+      <button
+        type="button"
+        aria-pressed={filters.hideWatched}
+        onClick={() => filters.onHideWatched(!filters.hideWatched)}
+        className={`flex items-center gap-1.5 rounded border px-2 py-1.5 text-sm backdrop-blur ${
+          filters.hideWatched ? 'border-white bg-white text-black' : 'border-white/30 bg-black/70 text-white/80 hover:text-white'
+        }`}
+      >
+        <EyeOff size={16} aria-hidden /> Hide watched
+      </button>
       <label className="sr-only" htmlFor="filter-genre">
         Genre
       </label>

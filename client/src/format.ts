@@ -33,6 +33,11 @@ export function progressPercent(p: Progress | null, fallbackDuration: number | n
   return Math.min(100, (p.seconds / duration) * 100);
 }
 
+/** Watched to the end, or marked watched: 95% of the duration, the same rule as the server. */
+export function isFinished(p: Progress | null): boolean {
+  return Boolean(p?.duration) && (p as Progress).seconds >= ((p as Progress).duration as number) * 0.95;
+}
+
 /** YouTube's maxres thumbnails look best on the hero; not every video has one. */
 export function heroImage(thumbnail: string | null): string | null {
   return thumbnail?.replace(/\/(hq|mq|sd)default\.jpg.*$/, '/maxresdefault.jpg') ?? null;

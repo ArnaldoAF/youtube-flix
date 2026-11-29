@@ -7,6 +7,7 @@ import * as repo from './catalog/repo.js';
 import type { DB } from './db.js';
 import type { DownloadQueue } from './downloads/queue.js';
 import { NotFoundError } from './errors.js';
+import type { Subtitles } from './subtitles.js';
 import { VIDEO_ID } from './youtube/url.js';
 
 const idParam = (req: Request, name = 'id') => z.coerce.number().int().positive().parse(req.params[name]);
@@ -49,16 +50,18 @@ export function householdEpisodeRoutes(db: DB) {
   return api;
 }
 
-export function pcOnlyEpisodeRoutes(db: DB, queue: DownloadQueue) {
+export function pcOnlyEpisodeRoutes(db: DB, queue: DownloadQueue, subtitles: Subtitles) {
   const api = express.Router();
 
   // ?keepFiles=true stops a download but leaves a finished file on disk, like deleting a title.
   api.delete('/episodes/:id', (req, res) => {
     const id = idParam(req);
     assertRemovable(db, id);
+    const { youtubeId } = repo.getEpisode(db, id).episode;
     if (req.query.keepFiles === 'true') queue.cancel(id);
     else queue.deleteFile(id);
     removeEpisode(db, id);
+    subtitles.pruneUnused([youtubeId]);
     res.status(204).end();
   });
 

@@ -54,6 +54,8 @@ export interface TitleSummary {
   episodeCount: number;
   totalDuration: number;
   downloadedCount: number;
+  /** Episodes watched to the end (or marked watched). Equal to episodeCount when the whole title is watched. */
+  watchedCount: number;
   /** Set when this movie is part of a collection. */
   collection: CollectionRef | null;
 }
@@ -103,6 +105,7 @@ function toSummary(r: Row, collection: CollectionRef | null): TitleSummary {
     episodeCount: r.episode_count,
     totalDuration: r.total_duration,
     downloadedCount: r.downloaded_count,
+    watchedCount: r.watched_count,
     collection,
   };
 }
@@ -112,10 +115,13 @@ const SUMMARY_SELECT = `
     COUNT(DISTINCT s.id) AS season_count,
     COUNT(e.id) AS episode_count,
     COALESCE(SUM(e.duration), 0) AS total_duration,
-    COALESCE(SUM(e.download_status = 'done'), 0) AS downloaded_count
+    COALESCE(SUM(e.download_status = 'done'), 0) AS downloaded_count,
+    -- Same rule as isFinished: 95% of a known duration.
+    COALESCE(SUM(p.duration > 0 AND p.seconds >= p.duration * 0.95), 0) AS watched_count
   FROM titles t
   LEFT JOIN seasons s ON s.title_id = t.id
-  LEFT JOIN episodes e ON e.season_id = s.id`;
+  LEFT JOIN episodes e ON e.season_id = s.id
+  LEFT JOIN progress p ON p.episode_id = e.id`;
 
 // --- Titles ---
 
@@ -352,7 +358,9 @@ export function saveProgress(db: DB, episodeId: number, seconds: number, duratio
 }
 
 export const isFinished = (p: Progress) => Boolean(p.duration) && p.seconds >= (p.duration as number) * 0.95;
-const isStarted = (p: Progress) => p.seconds > 30;
+// A finished episode counts as started however short it is, so marking a short (or unknown-length)
+// episode watched still moves Continue watching on to the next one.
+const isStarted = (p: Progress) => p.seconds > 30 || isFinished(p);
 
 export interface ContinueItem {
   episode: Episode;
@@ -369,7 +377,7 @@ export function continueWatching(db: DB, limit = 20): ContinueItem[] {
     .prepare(
       `SELECT e.id, s.title_id FROM progress p
        JOIN episodes e ON e.id = p.episode_id JOIN seasons s ON s.id = e.season_id
-       WHERE p.seconds > 30
+       WHERE p.seconds > 30 OR (p.duration > 0 AND p.seconds >= p.duration * 0.95)
        ORDER BY p.updated_at DESC, p.episode_id DESC`,
     )
     .all() as Row[];

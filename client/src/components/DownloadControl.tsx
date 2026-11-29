@@ -16,6 +16,18 @@ export function useEpisodeStatus(episode: Episode): { status: DownloadStatus; pe
   };
 }
 
+/** The reason a download failed, written out, so nobody has to hover the error icon to read it. */
+export function DownloadError({ episode, className = '' }: { episode: Episode; className?: string }) {
+  const { status, error } = useEpisodeStatus(episode);
+  if (status !== 'error') return null;
+  return (
+    <p role="alert" className={`flex items-start gap-1.5 break-words text-sm text-red-300 ${className}`}>
+      <AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden />
+      <span className="min-w-0">Download failed: {error ?? 'unknown error'}</span>
+    </p>
+  );
+}
+
 export function DownloadControl({ episode }: { episode: Episode }) {
   const { status, percent, error } = useEpisodeStatus(episode);
   const { local } = useAuth();

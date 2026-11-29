@@ -7,11 +7,14 @@ import { DownloadQueue } from './downloads/queue.js';
 import { createListener, listenHost, type Network } from './listener.js';
 import { cookieArgs, getSettings } from './settings.js';
 import { jsRuntimeArgs, toolStatus } from './tools.js';
+import { fetchSubtitlesWhenDone, Subtitles } from './subtitles.js';
 import { createYtDlpFetcher } from './youtube/ytdlp.js';
 
 mkdirSync(DATA_DIR, { recursive: true });
 const db = openDb(DB_PATH);
 const queue = new DownloadQueue(db);
+const subtitles = new Subtitles(db);
+fetchSubtitlesWhenDone(queue, db, subtitles);
 const fetcher = createYtDlpFetcher(() => [...jsRuntimeArgs(), ...cookieArgs(getSettings(db))]);
 /** Set by `npm run dev` (src/dev.ts): pages come from Vite there, and this server stays on this PC. */
 const DEV_UI_URL = process.env.YTF_DEV_UI_URL || undefined;
@@ -20,6 +23,7 @@ const app = createApp({
   db,
   fetcher,
   queue,
+  subtitles,
   devUiUrl: DEV_UI_URL,
   onNetworkChange: (network) => void listener.rebind(network).then(announce, fatal),
 });

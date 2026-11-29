@@ -114,7 +114,8 @@ function DownloadRow({ item }: { item: DownloadItem }) {
             <span className="truncate">{item.titleName}</span>
           </p>
         )}
-        <p className={`mt-1 truncate text-xs ${status === 'error' ? 'text-red-300' : 'text-white/60'}`}>{detail}</p>
+        {/* An error is shown in full; it is the only clue to what went wrong. */}
+        <p className={`mt-1 text-xs ${status === 'error' ? 'break-words text-red-300' : 'truncate text-white/60'}`}>{detail}</p>
         {status === 'downloading' && (
           <div className="mt-1.5 h-1 overflow-hidden rounded bg-white/15">
             <div className="h-full bg-flix-red transition-all" style={{ width: `${update?.percent ?? 0}%` }} />

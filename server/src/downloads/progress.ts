@@ -42,9 +42,9 @@ export const isMergeLine = (line: string) => line.startsWith('[Merger]') || line
  * H.264 first: it plays in every browser and TV. YouTube only serves H.264 up to 1080p,
  * so higher limits fall through to VP9/AV1 inside MP4.
  */
-export function formatFor(maxHeight: number): string {
+export function formatFor(maxHeight: number, audioLanguage = ''): string {
   const h = `[height<=${maxHeight}]`;
-  return [
+  const plain = [
     `bv*${h}[vcodec^=avc1]+ba[ext=m4a]`,
     `bv*${h}[ext=mp4]+ba[ext=m4a]`,
     `b${h}[ext=mp4]`,
@@ -53,5 +53,9 @@ export function formatFor(maxHeight: number): string {
     // Last resort: ignore the height limit rather than fail when only some formats are offered.
     'bv*+ba',
     'b',
-  ].join('/');
+  ];
+  if (!audioLanguage) return plain.join('/');
+  // The dubbed track first, for the merged choices only; without one, the plain list keeps the original audio.
+  const dubbed = plain.filter((f) => f.includes('+ba')).map((f) => `${f}[language^=${audioLanguage}]`);
+  return [...dubbed, ...plain].join('/');
 }

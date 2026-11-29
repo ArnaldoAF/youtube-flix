@@ -55,6 +55,31 @@ export function recommend(title: Pick<TitleSummary, 'id' | 'tags' | 'channel'>, 
     .map(({ t }) => t);
 }
 
+/** Every episode watched to the end (or marked watched). */
+export const isWatched = (t: Pick<TitleSummary, 'episodeCount' | 'watchedCount'>) => t.episodeCount > 0 && t.watchedCount === t.episodeCount;
+
+const HIDE_WATCHED_KEY = 'ytf.hideWatched';
+
+/** "Hide watched" on the Series and Movies pages, remembered in this browser only. */
+export function useHideWatched(): [boolean, (hide: boolean) => void] {
+  const [hide, setHide] = useState(() => {
+    try {
+      return localStorage.getItem(HIDE_WATCHED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const choose = (next: boolean) => {
+    setHide(next);
+    try {
+      localStorage.setItem(HIDE_WATCHED_KEY, next ? '1' : '0');
+    } catch {
+      // Blocked storage only means the choice is not remembered.
+    }
+  };
+  return [hide, choose];
+}
+
 export type ViewMode = 'carousel' | 'grid';
 const VIEW_KEY = 'ytf.home.view';
 

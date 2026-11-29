@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  Captions as CaptionsIcon,
   Gauge,
   Loader2,
   Maximize,
@@ -12,9 +13,12 @@ import {
   Volume1,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { SubtitleStyleEditor } from '../components/SubtitleStyleEditor';
 import { formatClock } from '../format';
+import { CaptionOverlay, CaptionsMenu, OFF, useCaptions } from './Captions';
 import { INITIAL_STATE, VideoEngine, YouTubeEngine, type PlayerHandle, type PlayerState } from './engines';
 import { ProgressBar } from './ProgressBar';
 
@@ -28,21 +32,29 @@ const NEXT_PROMPT_SECONDS = 30;
 const RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const PREFS_KEY = 'ytf.player';
 
-function loadPrefs(): { volume: number; muted: boolean } {
+interface Prefs {
+  volume: number;
+  muted: boolean;
+  rate: number;
+}
+
+function loadPrefs(): Prefs {
   try {
     const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}');
     return {
       volume: typeof saved.volume === 'number' ? Math.min(1, Math.max(0, saved.volume)) : 1,
       muted: saved.muted === true,
+      rate: RATES.includes(saved.rate) ? saved.rate : 1,
     };
   } catch {
-    return { volume: 1, muted: false };
+    return { volume: 1, muted: false, rate: 1 };
   }
 }
 
-function savePrefs(volume: number, muted: boolean) {
+/** Merges into what is saved, so saving the volume keeps the speed and the other way round. */
+function savePrefs(patch: Partial<Prefs>) {
   try {
-    localStorage.setItem(PREFS_KEY, JSON.stringify({ volume, muted }));
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ ...loadPrefs(), ...patch }));
   } catch {
     // storage unavailable (private window); preference just isn't remembered
   }
@@ -75,6 +87,7 @@ async function enterLandscape(el: HTMLElement | null): Promise<boolean> {
 }
 
 export function NetflixPlayer({
+  episodeId,
   source,
   start,
   title,
@@ -87,6 +100,8 @@ export function NetflixPlayer({
   onEnded,
   onMissing,
 }: {
+  /** Used to find the episode's subtitles. */
+  episodeId: number;
   source: PlayerSource;
   start: number;
   title: string;
@@ -106,7 +121,8 @@ export function NetflixPlayer({
   const [state, setState] = useState<PlayerState>({ ...INITIAL_STATE, volume: prefs.volume, muted: prefs.muted });
   const stateRef = useRef(state);
   const [idle, setIdle] = useState(false);
-  const [menu, setMenu] = useState<'speed' | null>(null);
+  const [menu, setMenu] = useState<'speed' | 'captions' | 'style' | null>(null);
+  const captions = useCaptions(episodeId);
   const [flash, setFlash] = useState<Flash | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -149,7 +165,7 @@ export function NetflixPlayer({
   const setVolume = useCallback((volume: number) => {
     const v = Math.min(1, Math.max(0, Math.round(volume * 100) / 100));
     handle.current?.setVolume(v);
-    savePrefs(v, v === 0);
+    savePrefs({ volume: v, muted: v === 0 });
   }, []);
 
   const toggleMute = useCallback(() => {
@@ -157,8 +173,24 @@ export function NetflixPlayer({
     const muted = !(s.muted || s.volume === 0);
     if (!muted && s.volume === 0) handle.current?.setVolume(0.5);
     handle.current?.setMuted(muted);
-    savePrefs(s.volume || 0.5, muted);
+    savePrefs({ volume: s.volume || 0.5, muted });
   }, []);
+
+  const setRate = useCallback((rate: number) => {
+    handle.current?.setRate(rate);
+    savePrefs({ rate });
+    showFlash(<span className="block min-w-14 text-center text-2xl font-bold tabular-nums">{rate}x</span>);
+  }, []);
+
+  /** One step faster or slower through RATES (YouTube's Shift + > and Shift + <). */
+  const stepRate = useCallback(
+    (by: 1 | -1) => {
+      const i = RATES.indexOf(stateRef.current.rate);
+      const from = i < 0 ? RATES.indexOf(1) : i;
+      setRate(RATES[Math.min(RATES.length - 1, Math.max(0, from + by))]);
+    },
+    [setRate],
+  );
 
   const toggleFullscreen = useCallback(() => {
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
@@ -218,6 +250,8 @@ export function NetflixPlayer({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      // Typing or using a slider in the subtitle style panel must not seek or pause the video.
+      if (e.target instanceof HTMLElement && e.target.closest('input, select, textarea')) return;
       const keys: Record<string, () => void> = {
         ' ': togglePlay,
         k: togglePlay,
@@ -237,6 +271,9 @@ export function NetflixPlayer({
         },
         m: toggleMute,
         f: toggleFullscreen,
+        c: captions.toggle,
+        '>': () => stepRate(1),
+        '<': () => stepRate(-1),
         Escape: () => setMenu(null),
       };
       const action = keys[e.key.length === 1 ? e.key.toLowerCase() : e.key];
@@ -247,13 +284,14 @@ export function NetflixPlayer({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [togglePlay, seekBy, setVolume, toggleMute, toggleFullscreen, wake]);
+  }, [togglePlay, seekBy, setVolume, toggleMute, toggleFullscreen, wake, captions.toggle, stepRate]);
 
   const engineProps = {
     ref: handle,
     start,
     initialVolume: prefs.volume,
     initialMuted: prefs.muted,
+    initialRate: prefs.rate,
     onState,
     onEnded: () => onEnded(stateRef.current.duration || null),
   };
@@ -304,6 +342,8 @@ export function NetflixPlayer({
           </div>
         )
       )}
+
+      {captions.lang !== OFF && <CaptionOverlay cues={captions.cues} time={state.currentTime} lifted={visible} />}
 
       {flash && (
         <div key={flash.key} className="player-flash pointer-events-none absolute left-1/2 top-1/2 rounded-full bg-black/50 p-6">
@@ -357,11 +397,17 @@ export function NetflixPlayer({
             </CtrlButton>
           )}
           <div className="relative">
+            {menu === 'captions' && <CaptionsMenu captions={captions} onStyle={() => setMenu('style')} />}
+            <CtrlButton label="Subtitles" onClick={() => setMenu(menu === 'captions' ? null : 'captions')}>
+              <CaptionsIcon className={`${ICON_SMALL} ${captions.lang !== OFF ? 'text-white' : 'text-white/60'}`} />
+            </CtrlButton>
+          </div>
+          <div className="relative">
             {menu === 'speed' && (
               <SpeedMenu
                 rate={state.rate}
                 onPick={(r) => {
-                  handle.current?.setRate(r);
+                  setRate(r);
                   setMenu(null);
                 }}
               />
@@ -375,6 +421,21 @@ export function NetflixPlayer({
           </CtrlButton>
         </div>
       </div>
+
+      {menu === 'style' && (
+        <div
+          className="absolute inset-y-0 right-0 z-10 w-full max-w-md overflow-y-auto bg-black/90 p-5 shadow-2xl"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="text-lg font-bold">Subtitle style</h2>
+            <CtrlButton label="Close" onClick={() => setMenu(null)}>
+              <X className="size-6" />
+            </CtrlButton>
+          </div>
+          <SubtitleStyleEditor compact />
+        </div>
+      )}
 
       {showNextPrompt && (
         <button

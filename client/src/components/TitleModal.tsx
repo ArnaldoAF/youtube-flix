@@ -1,15 +1,15 @@
-import { Download, ListOrdered, Pencil, Play, RefreshCw, Sparkles, Star, Trash2, X } from 'lucide-react';
+import { Check, Download, ListOrdered, Pencil, Play, RefreshCw, Sparkles, Star, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
-import { recommend } from '../browse';
-import { fallbackToHq, formatBytes, formatDuration, heroImage, progressPercent } from '../format';
+import { isWatched, recommend } from '../browse';
+import { fallbackToHq, formatBytes, formatDuration, heroImage, isFinished, progressPercent } from '../format';
 import { useCatalog } from '../store';
 import type { Episode, TitleDetail } from '../types';
 import { ChannelLink, GenreLink } from './ChannelLink';
 import { CollectionInfo, NextInCollectionButton, SuggestionPrompt, useSuggestions } from './CollectionPanels';
-import { DownloadControl } from './DownloadControl';
+import { DownloadControl, DownloadError } from './DownloadControl';
 import { EditTitleForm } from './EditTitleForm';
 import { EpisodeEditor } from './EpisodeEditor';
 import { TitleCard } from './TitleCard';
@@ -82,6 +82,10 @@ export function TitleModal({ id }: { id: number }) {
   const recommended = title ? recommend(title, titles) : [];
   const suggestion = title && !title.collection ? suggestions.find((s) => s.titleIds.includes(title.id)) : undefined;
   const sizeOnDisk = allEpisodes.reduce((sum, e) => sum + (e.hasLocalFile ? (e.fileSize ?? 0) : 0), 0);
+  const titleWatched = title ? isWatched(title) : false;
+  const seasonWatched = Boolean(season?.episodes.length) && Boolean(season?.episodes.every((e) => isFinished(e.progress)));
+  const toggleEpisodeWatched = (episode: Episode) =>
+    run('watched', () => api.setWatched({ episodeIds: [episode.id] }, !isFinished(episode.progress)));
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-black/70 px-2 py-8" onClick={close}>
@@ -124,6 +128,13 @@ export function TitleModal({ id }: { id: number }) {
                     <Play size={20} fill="currentColor" /> Play
                   </button>
                   <NextInCollectionButton title={title} />
+                  <IconAction
+                    label={titleWatched ? 'Mark as unwatched' : 'Mark as watched'}
+                    pressed={titleWatched}
+                    onClick={() => run('watched', () => api.setWatched({ titleId: title.id }, !titleWatched))}
+                  >
+                    <Check size={18} strokeWidth={titleWatched ? 3 : 2} />
+                  </IconAction>
                   <IconAction label="Download all" onClick={() => run('download', () => api.download({ titleId: title.id }))}>
                     <Download size={18} />
                   </IconAction>
@@ -219,6 +230,15 @@ export function TitleModal({ id }: { id: number }) {
                           ))}
                         </select>
                       )}
+                      {isSeries && !editingEpisodes && (
+                        <button
+                          type="button"
+                          onClick={() => run('watched', () => api.setWatched({ seasonId: season.id }, !seasonWatched))}
+                          className="flex items-center gap-2 rounded bg-white/15 px-3 py-1.5 text-sm hover:bg-white/25"
+                        >
+                          <Check size={16} aria-hidden /> {seasonWatched ? 'Mark season unwatched' : 'Mark season watched'}
+                        </button>
+                      )}
                       {isSeries && (
                         <button
                           type="button"
@@ -238,7 +258,7 @@ export function TitleModal({ id }: { id: number }) {
                   ) : (
                     <ol className="divide-y divide-white/10 border-t border-white/10">
                       {season.episodes.map((ep) => (
-                        <EpisodeRow key={ep.id} episode={ep} onPlay={() => navigate(`/watch/${ep.id}`)} />
+                        <EpisodeRow key={ep.id} episode={ep} onPlay={() => navigate(`/watch/${ep.id}`)} onToggleWatched={() => toggleEpisodeWatched(ep)} />
                       ))}
                     </ol>
                   )}
@@ -246,9 +266,12 @@ export function TitleModal({ id }: { id: number }) {
               )}
 
               {!isSeries && allEpisodes.length === 1 && (
-                <div className="mt-6 flex items-center gap-3 text-sm text-white/70">
-                  <span>Local copy:</span>
-                  <DownloadControl episode={allEpisodes[0]} />
+                <div className="mt-6">
+                  <div className="flex items-center gap-3 text-sm text-white/70">
+                    <span>Local copy:</span>
+                    <DownloadControl episode={allEpisodes[0]} />
+                  </div>
+                  <DownloadError episode={allEpisodes[0]} className="mt-2" />
                 </div>
               )}
 
@@ -274,13 +297,27 @@ export function TitleModal({ id }: { id: number }) {
   );
 }
 
-function IconAction({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+function IconAction({
+  label,
+  onClick,
+  pressed,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  /** For on/off actions such as "watched": filled while on. */
+  pressed?: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <button
       title={label}
       aria-label={label}
+      aria-pressed={pressed}
       onClick={onClick}
-      className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-white/50 bg-black/40 hover:border-white"
+      className={`flex h-10 w-10 items-center justify-center rounded-full border-2 hover:border-white ${
+        pressed ? 'border-white bg-white text-black' : 'border-white/50 bg-black/40'
+      }`}
     >
       {children}
     </button>
@@ -296,8 +333,9 @@ function Meta({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
-function EpisodeRow({ episode, onPlay }: { episode: Episode; onPlay: () => void }) {
+function EpisodeRow({ episode, onPlay, onToggleWatched }: { episode: Episode; onPlay: () => void; onToggleWatched: () => void }) {
   const percent = progressPercent(episode.progress, episode.duration);
+  const watched = isFinished(episode.progress);
   return (
     <li className="group flex cursor-pointer items-center gap-4 rounded px-2 py-4 hover:bg-white/5" onClick={onPlay}>
       <span className="w-6 shrink-0 text-center text-xl text-white/60">{episode.position}</span>
@@ -318,8 +356,21 @@ function EpisodeRow({ episode, onPlay }: { episode: Episode; onPlay: () => void 
           <span className="shrink-0 text-sm text-white/60">{formatDuration(episode.duration)}</span>
         </div>
         <p className="mt-1 line-clamp-2 text-sm text-white/60">{episode.description}</p>
+        <DownloadError episode={episode} className="mt-1" />
       </div>
-      <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
+      <div className="flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
+        <button
+          type="button"
+          title={watched ? 'Mark as unwatched' : 'Mark as watched'}
+          aria-label={watched ? 'Mark as unwatched' : 'Mark as watched'}
+          aria-pressed={watched}
+          onClick={onToggleWatched}
+          className={`flex h-8 w-8 items-center justify-center rounded-full border ${
+            watched ? 'border-white bg-white text-black' : 'border-white/30 text-white/50 hover:border-white hover:text-white'
+          }`}
+        >
+          <Check size={16} strokeWidth={watched ? 3 : 2} />
+        </button>
         <DownloadControl episode={episode} />
       </div>
     </li>

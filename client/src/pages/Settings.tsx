@@ -1,20 +1,35 @@
-import { CheckCircle2, Cpu, Database, Download, Loader2, Wifi, XCircle } from 'lucide-react';
+import { Captions, CheckCircle2, Cpu, Database, Download, Loader2, Wifi, XCircle } from 'lucide-react';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { CatalogTransfer } from '../components/CatalogTransfer';
 import { HomeNetwork } from '../components/HomeNetwork';
 import { panelId, SettingsTabs, tabId, type SettingsTab } from '../components/SettingsTabs';
+import { SubtitleStyleEditor } from '../components/SubtitleStyleEditor';
 import { formatBytes } from '../format';
 import type { Settings as SettingsT, SystemInfo, ToolInfo } from '../types';
 
 const HEIGHTS = [360, 480, 720, 1080, 1440, 2160] as const;
 const BROWSERS = ['', 'chrome', 'edge', 'firefox', 'brave', 'opera', 'vivaldi', 'chromium'];
+/** Dubbed audio tracks YouTube commonly offers. A code also matches its regional variants (pt matches pt-BR). */
+const AUDIO_LANGUAGES: [string, string][] = [
+  ['', 'Original'],
+  ['pt', 'Portuguese'],
+  ['en', 'English'],
+  ['es', 'Spanish'],
+  ['fr', 'French'],
+  ['de', 'German'],
+  ['it', 'Italian'],
+  ['ja', 'Japanese'],
+  ['ko', 'Korean'],
+  ['hi', 'Hindi'],
+];
 
-type TabIdT = 'downloads' | 'network' | 'catalog' | 'system';
+type TabIdT = 'downloads' | 'subtitles' | 'network' | 'catalog' | 'system';
 
 const TABS: SettingsTab<TabIdT>[] = [
   { id: 'downloads', label: 'Downloads', icon: Download },
+  { id: 'subtitles', label: 'Subtitles', icon: Captions },
   { id: 'network', label: 'Home network', icon: Wifi },
   { id: 'catalog', label: 'Catalog', icon: Database },
   { id: 'system', label: 'System', icon: Cpu },
@@ -131,6 +146,23 @@ export function Settings() {
                 </label>
               </div>
               <label className="block text-sm">
+                <span className="mb-1 block text-white/60">Preferred audio language</span>
+                <select value={settings.audioLanguage} onChange={(e) => set('audioLanguage', e.target.value)} className={field}>
+                  {AUDIO_LANGUAGES.map(([code, name]) => (
+                    <option key={code} value={code}>
+                      {name}
+                    </option>
+                  ))}
+                  {!AUDIO_LANGUAGES.some(([code]) => code === settings.audioLanguage) && (
+                    <option value={settings.audioLanguage}>{settings.audioLanguage}</option>
+                  )}
+                </select>
+                <span className="mt-1 block text-xs text-white/40">
+                  Downloads the dubbed audio in this language when YouTube has it, and the original audio otherwise. Applies to new
+                  downloads: to change one you already have, delete its file and download it again.
+                </span>
+              </label>
+              <label className="block text-sm">
                 <span className="mb-1 block text-white/60">Use cookies from browser (for private or age-restricted videos)</span>
                 <select value={settings.cookiesFromBrowser} onChange={(e) => set('cookiesFromBrowser', e.target.value)} className={field}>
                   {BROWSERS.map((b) => (
@@ -143,6 +175,20 @@ export function Settings() {
               <button className="rounded bg-white px-6 py-2 text-sm font-semibold text-black hover:bg-white/80">Save</button>
             </form>
           </section>
+        )}
+
+        {panel(
+          'subtitles',
+          <section>
+            <h2 className="mb-2 flex items-center gap-2 text-lg font-semibold">
+              <Captions aria-hidden size={20} /> Subtitle style
+            </h2>
+            <p className="mb-5 text-sm text-white/50">
+              Official subtitles only. Saved on this device, so a TV and a phone can each have their own. Other devices change theirs
+              from the player's subtitle menu.
+            </p>
+            <SubtitleStyleEditor compact />
+          </section>,
         )}
 
         {panel('network', <HomeNetwork settings={settings} onSaved={setSettings} />)}

@@ -47,7 +47,7 @@ type Row = Record<string, any>;
 type Changes = Omit<ImportSummary, 'mode' | 'incoming' | 'backup'>;
 
 /** Quality, simultaneous downloads and auto-download travel; folders, network and cookies never do. */
-const PORTABLE_SETTINGS = ['maxHeight', 'concurrency', 'autoDownload'];
+const PORTABLE_SETTINGS = ['maxHeight', 'concurrency', 'autoDownload', 'audioLanguage'];
 
 const TITLE_COLS = 'type, name, description, thumbnail, channel, source_url, tags, featured, added_at, updated_at';
 const SEASON_COLS = 'title_id, number, name, playlist_id, source_url, order_mode';

@@ -49,6 +49,8 @@ export interface TitleSummary {
   episodeCount: number;
   totalDuration: number;
   downloadedCount: number;
+  /** Episodes watched to the end (or marked watched). Equal to episodeCount when the whole title is watched. */
+  watchedCount: number;
   /** Set when this movie is part of a collection. */
   collection: CollectionRef | null;
 }
@@ -196,7 +198,18 @@ export interface Settings {
   autoDownload: boolean;
   cookiesFromBrowser: string;
   network: 'local' | 'home';
+  /** Dubbed audio track to download when YouTube has one ("pt"); '' keeps the original audio. */
+  audioLanguage: string;
 }
+
+/** Official subtitles of one episode. `checked` is false when fetching them failed (try again later). */
+export interface SubtitleInfo {
+  languages: string[];
+  checked: boolean;
+  error?: string;
+}
+
+export type WatchedScope = { episodeIds: number[] } | { seasonId: number } | { titleId: number };
 
 export interface Me {
   /** True on the PC running youtube-flix; other devices get the household view. */

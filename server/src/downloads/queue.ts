@@ -25,8 +25,17 @@ interface Active {
   proc: ChildProcess;
   youtubeId: string;
   stopReason: 'pause' | 'cancel' | null;
+  /** This run was started without browser cookies, after a run with them found no usable format. */
+  withoutCookies: boolean;
+  usedCookies: boolean;
   update: DownloadUpdate;
 }
+
+/**
+ * Signed in through browser cookies, YouTube sometimes offers only a reduced set of formats, and
+ * yt-dlp then finds none it can download. The same video usually downloads fine without them.
+ */
+const NO_FORMAT = /Requested format is not available/;
 
 export type SpawnFn = (cmd: string, args: string[]) => ChildProcess;
 
@@ -132,9 +141,10 @@ export class DownloadQueue extends EventEmitter {
     }
   }
 
-  private start(id: number, youtubeId: string): void {
+  private start(id: number, youtubeId: string, withoutCookies = false): void {
     if (this.reuseExisting(youtubeId)) return;
     const settings = getSettings(this.db);
+    const cookies = withoutCookies ? [] : cookieArgs(settings);
     mkdirSync(settings.mediaDir, { recursive: true });
     const args = [
       '--newline',
@@ -143,7 +153,7 @@ export class DownloadQueue extends EventEmitter {
       '--continue',
       '--no-mtime',
       '-f',
-      formatFor(settings.maxHeight),
+      formatFor(settings.maxHeight, settings.audioLanguage),
       '--merge-output-format',
       'mp4',
       '--ffmpeg-location',
@@ -153,7 +163,7 @@ export class DownloadQueue extends EventEmitter {
       '--progress-template',
       PROGRESS_TEMPLATE,
       ...jsRuntimeArgs(),
-      ...cookieArgs(settings),
+      ...cookies,
       videoUrl(youtubeId),
     ];
     const proc = this.spawnFn(ytDlpPath(), args);
@@ -161,6 +171,8 @@ export class DownloadQueue extends EventEmitter {
       proc,
       youtubeId,
       stopReason: null,
+      withoutCookies,
+      usedCookies: cookies.length > 0,
       update: { episodeId: id, status: 'downloading', percent: 0, speed: null, eta: null, stage: null, error: null },
     };
     this.active.set(id, active);
@@ -211,12 +223,24 @@ export class DownloadQueue extends EventEmitter {
       this.emitStatus(id, 'none');
     } else if (code === 0 && existsSync(file)) {
       store.markDone(this.db, active.youtubeId, file, statSync(file).size).forEach((d) => this.emitStatus(d, 'done'));
+    } else if (active.usedCookies && !active.withoutCookies && NO_FORMAT.test(stderr) && this.retryWithoutCookies(active)) {
+      // Restarted in the same slot; pump below fills any slot it left free.
     } else {
       const message = lastError(stderr) ?? `yt-dlp exited with code ${code}`;
       store.setStatus(this.db, id, 'error', message);
       this.emitStatus(id, 'error', message);
     }
     this.pump();
+  }
+
+  /** Starts the same download again without cookies. False if it could not be started. */
+  private retryWithoutCookies(active: Active): boolean {
+    try {
+      this.start(active.update.episodeId, active.youtubeId, true);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private stop(active: Active, reason: 'pause' | 'cancel'): void {

@@ -1,7 +1,8 @@
-import { CheckCircle2, ChevronDown, Play } from 'lucide-react';
+import { Check, CheckCircle2, ChevronDown, Play } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
+import { isWatched } from '../browse';
 import { formatDuration } from '../format';
 import { ChannelLink } from './ChannelLink';
 import type { ContinueItem, TitleSummary } from '../types';
@@ -22,6 +23,7 @@ function CardShell({
   progress,
   badge,
   label,
+  watched = false,
   onPlay,
   onOpen,
   wide = false,
@@ -33,6 +35,8 @@ function CardShell({
   badge?: ReactNode;
   /** Small top-left tag, like "1/2" for a movie in a collection. */
   label?: string;
+  /** Shows a small "Watched" tag. */
+  watched?: boolean;
   onPlay: () => void;
   onOpen: () => void;
   wide?: boolean;
@@ -54,8 +58,15 @@ function CardShell({
           <p className="line-clamp-1 text-sm font-semibold drop-shadow">{name}</p>
         </div>
         {badge && <div className="absolute right-1.5 top-1.5">{badge}</div>}
-        {label && (
-          <div className="absolute left-1.5 top-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-white/90">{label}</div>
+        {(label || watched) && (
+          <div className="absolute left-1.5 top-1.5 flex gap-1">
+            {label && <span className="rounded bg-black/70 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-white/90">{label}</span>}
+            {watched && (
+              <span className="flex items-center gap-1 rounded bg-black/70 px-1.5 py-0.5 text-[11px] font-semibold text-white/90">
+                <Check size={12} strokeWidth={3} aria-hidden /> Watched
+              </span>
+            )}
+          </div>
         )}
         {progress !== undefined && (
           <div className="absolute inset-x-0 bottom-0 h-1 bg-white/30">
@@ -129,6 +140,7 @@ export function TitleCard({ title, wide }: { title: TitleSummary; wide?: boolean
       meta={<TitleMetaLine title={title} />}
       badge={downloaded ? <CheckCircle2 size={18} className="text-emerald-400 drop-shadow" aria-label="Downloaded" /> : null}
       label={title.collection ? `${title.collection.position}/${title.collection.size}` : undefined}
+      watched={isWatched(title)}
       onOpen={() => open(title.id)}
       onPlay={async () => navigate(`/watch/${(await api.playTarget(title.id)).episodeId}`)}
     />
