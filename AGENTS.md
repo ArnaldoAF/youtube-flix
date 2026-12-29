@@ -34,7 +34,19 @@ release is an annotated git tag `vX.Y.Z` on `main`. The UI footer shows the resu
    - undoes everything if any step fails;
    - never pushes.
 
-4. Ask the user before pushing: it publishes to GitHub. Then run:
+4. **Always rebuild right after the release script, without being asked.** Run it yourself; don't
+   leave it for the user:
+
+   ```bash
+   npm run build
+   grep -l "vX.Y.Z" client/dist/assets/*.js    # use the new version; must list a file
+   ```
+
+   The footer's version is written into the page by the build, so until this runs the app keeps
+   showing the old one. Build after the tag exists, never before: an earlier build is stamped
+   with the previous version. This is required every time, even if the user doesn't want to push.
+
+5. Ask the user before pushing: it publishes to GitHub. Then run:
 
    ```bash
    git push --follow-tags origin main
@@ -43,7 +55,8 @@ release is an annotated git tag `vX.Y.Z` on `main`. The UI footer shows the resu
    This sends the release commit and the new tag together. Check it with `git status -sb`: the
    first line should be `## main...origin/main`, with no "ahead".
 
-5. Tell the user to rebuild (`npm run build`) so the running app's footer shows the new version.
+6. Tell the user to refresh the page (Ctrl+F5) to see the new version in the footer. If the release
+   changed anything in `server/`, they also need to restart the app.
 
 ### Do not
 

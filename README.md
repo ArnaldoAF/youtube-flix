@@ -141,8 +141,8 @@ To make a release, run these from `main` with everything committed:
 
 ```bash
 npm run release -- minor     # or patch, major, or an exact version such as 1.0.0
+npm run build                # always, after the tag: writes the new version into the app's footer
 git push --follow-tags       # sends the release commit and its tag to GitHub
-npm run build                # so the running app shows the new version
 ```
 
 Use `patch` for fixes, `minor` for new features and `major` for big changes. The full checklist
